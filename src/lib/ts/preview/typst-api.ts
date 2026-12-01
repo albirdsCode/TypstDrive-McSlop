@@ -42,20 +42,36 @@ export function assemblePages(res: CompileResponse, held: Map<string, string>): 
 const COMPILE_TIMEOUT_MS = 180_000;
 
 export async function compileTypst(text: string, document_id?: string, known_pages?: string[]): Promise<CompileResponse> {
+	const input = { text, document_id };
+	try {
+		const { compileInBrowser } = await import('./browser-compiler');
+		const result = await compileInBrowser(input);
+		if (result) return result;
+	} catch (error) {
+		console.warn('Browser compilation failed; using the server compiler.', error);
+	}
 	const res = await fetch('/api/compile', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ text, document_id, known_pages }),
+		body: JSON.stringify({ ...input, known_pages }),
 		signal: AbortSignal.timeout(COMPILE_TIMEOUT_MS),
 	});
 	return await res.json();
 }
 
 export async function compileProject(project_id: string, files: Record<string, string>, known_pages?: string[]): Promise<CompileResponse> {
+	const input = { project_id, files };
+	try {
+		const { compileInBrowser } = await import('./browser-compiler');
+		const result = await compileInBrowser(input);
+		if (result) return result;
+	} catch (error) {
+		console.warn('Browser compilation failed; using the server compiler.', error);
+	}
 	const res = await fetch('/api/compile', {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ project_id, files, known_pages }),
+		body: JSON.stringify({ ...input, known_pages }),
 		signal: AbortSignal.timeout(COMPILE_TIMEOUT_MS),
 	});
 	return await res.json();
@@ -81,13 +97,47 @@ async function postSync<T>(endpoint: string, body: Record<string, unknown>): Pro
 }
 
 export async function syncCursor(input: CompileInput, path: string | undefined, offset: number): Promise<PagePoint[]> {
+	try {
+		const { cursorInBrowser } = await import('./browser-compiler');
+		const result = await cursorInBrowser(input, path ?? ('text' in input ? 'main.typ' : undefined), offset);
+		if (result) return result;
+	} catch (error) {
+		console.warn('Browser cursor sync failed; using the server compiler.', error);
+	}
 	const res = await postSync<{ positions: PagePoint[] }>('cursor', { ...input, path, offset });
 	return res?.positions ?? [];
 }
 
 export async function syncClick(input: CompileInput, point: PagePoint): Promise<ClickTarget | null> {
+	try {
+		const { clickInBrowser } = await import('./browser-compiler');
+		const result = await clickInBrowser(input, point);
+		if (result !== undefined) return result;
+	} catch (error) {
+		console.warn('Browser click sync failed; using the server compiler.', error);
+	}
 	const res = await postSync<{ target: ClickTarget | null }>('click', { ...input, ...point });
 	return res?.target ?? null;
+}
+
+let lastThumbnail = new Map<string, number>();
+const THUMBNAIL_INTERVAL_MS = 60_000;
+
+export async function updateThumbnail(input: CompileInput) {
+	const key = 'text' in input ? `document:${input.document_id ?? ''}` : `project:${input.project_id}`;
+	const now = Date.now();
+	if (!key.split(':')[1] || now - (lastThumbnail.get(key) ?? 0) < THUMBNAIL_INTERVAL_MS) return;
+	lastThumbnail.set(key, now);
+	try {
+		await fetch('/api/compile/thumbnail', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(input),
+			keepalive: true
+		});
+	} catch {
+		// Thumbnail updates do not affect editing or the live preview.
+	}
 }
 
 export type ExportFormat = 'pdf' | 'png' | 'svg' | 'html';

@@ -1,12 +1,31 @@
-# Build Frontend
-# Frontend output is static, arch-independent assets, so build it natively on the
-# build host (no emulation) regardless of the target platform.
+# Build WebAssembly compiler and frontend
+FROM rust:alpine AS wasm-builder
+WORKDIR /app
+RUN apk add --no-cache musl-dev git curl tar binaryen
+ARG TYPST_COMMIT=bd5ebec285505889e8ff1d4f68804ab147a699f3
+ARG WASM_BINDGEN_VERSION=0.2.130
+RUN rustup target add wasm32-unknown-unknown \
+    && cargo install wasm-bindgen-cli --version "${WASM_BINDGEN_VERSION}" --locked
+RUN git clone https://github.com/typst/typst.git typst \
+    && git -C typst checkout "${TYPST_COMMIT}"
+COPY typst-wasm typst-wasm
+RUN cargo build --manifest-path typst-wasm/Cargo.toml --target wasm32-unknown-unknown --release \
+    && mkdir -p /wasm \
+    && wasm-bindgen typst-wasm/target/wasm32-unknown-unknown/release/typstdrive_wasm.wasm \
+        --target web --out-dir /wasm --out-name typstdrive_wasm \
+    && wasm-opt -Oz /wasm/typstdrive_wasm_bg.wasm -o /tmp/typstdrive_wasm_bg.wasm \
+    && mv /tmp/typstdrive_wasm_bg.wasm /wasm/typstdrive_wasm_bg.wasm \
+    && { printf '// @ts-nocheck\n'; cat /wasm/typstdrive_wasm.js; } > /tmp/typstdrive_wasm.js \
+    && mv /tmp/typstdrive_wasm.js /wasm/typstdrive_wasm.js
+
 FROM --platform=$BUILDPLATFORM oven/bun:alpine AS frontend-builder
 WORKDIR /app
+RUN apk add --no-cache brotli
 COPY package.json bun.lock* ./
 RUN bun install
 COPY . .
-RUN bun run build
+COPY --from=wasm-builder /wasm src/lib/wasm/generated
+RUN bunx vite build && ./build-tools/compress-static.sh
 
 # Build Backend
 # Built for the target platform (under QEMU emulation for non-native arches).

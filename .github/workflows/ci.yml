@@ -30,6 +30,23 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Set up Rust for WebAssembly
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen CLI and wasm-opt
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          sudo apt-get update
+          sudo apt-get install -y binaryen brotli
+
+      - name: Clone Typst compiler
+        run: |
+          rm -rf typst
+          git clone https://github.com/typst/typst.git typst
+          git -C typst checkout "$TYPST_COMMIT"
+
       - name: Install dependencies
         run: bun install
 

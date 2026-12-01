@@ -1,3 +1,4 @@
+pub mod browser;
 pub mod compiler;
 pub mod fonts;
 pub mod format;

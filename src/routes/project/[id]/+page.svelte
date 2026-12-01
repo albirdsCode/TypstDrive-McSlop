@@ -15,7 +15,7 @@
 	import ProjectToolbar from '#lib/components/project/ProjectToolbar.svelte';
 	import PublishPackageModal from '#lib/components/PublishPackageModal.svelte';
 	import ConfirmModal from '#lib/components/ConfirmModal.svelte';
-	import { compileProject, assemblePages, syncClick, syncCursor, type PagePoint } from '#lib/ts/preview/typst-api';
+	import { compileProject, assemblePages, syncClick, syncCursor, updateThumbnail, type PagePoint } from '#lib/ts/preview/typst-api';
 	import { cursorClickSync, revealOffset } from '#lib/ts/editor/preview-sync';
 	import type { Diagnostic } from '#lib/ts/preview/typst-api';
 	import EditorContextMenu from '#lib/components/editor/EditorContextMenu.svelte';
@@ -195,6 +195,7 @@
 					heldSvgs = pages.svgs;
 					pageHashes = pages.hashes;
 					lastCompiledFiles = sources;
+					void updateThumbnail({ project_id: projectId, files: sources });
 					$speakerNotesStore = res.notes ?? [];
 					scheduleCacheSave();
 					errors = [];

@@ -110,6 +110,10 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub fn fetch_for_browser(url: &str, budget: &RemoteBudget) -> FileResult<Bytes> {
+    budget.fetch(url)
+}
+
 fn fetch(url: &str) -> FileResult<Bytes> {
     if let Some(cached) = CACHE.lock().ok().and_then(|cache| cache.get(url)) {
         return cached;

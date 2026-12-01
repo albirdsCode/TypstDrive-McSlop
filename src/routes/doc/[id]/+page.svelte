@@ -8,7 +8,7 @@
 	import ErrorBanner from '#lib/components/ErrorBanner.svelte';
 	import { doc, text, provider, initYjs, cleanupYjs, presenceSources } from '#lib/ts/collab/yjs-setup';
 	import { createFollowController } from '#lib/ts/collab/follow';
-	import { compileTypst, syncClick, syncCursor, type PagePoint } from '#lib/ts/preview/typst-api';
+	import { compileTypst, syncClick, syncCursor, updateThumbnail, type PagePoint } from '#lib/ts/preview/typst-api';
 	import { cursorClickSync, revealOffset } from '#lib/ts/editor/preview-sync';
 	import type { Diagnostic } from '#lib/ts/preview/typst-api';
 	import { page } from '$app/state';
@@ -118,6 +118,7 @@
 					}
 					svgs = pages.svgs;
 					lastCompiledInput = { text: content, document_id: docId };
+					void updateThumbnail(lastCompiledInput);
 					$speakerNotesStore = res.notes ?? [];
 					errors = [];
 					$editorErrors = [];

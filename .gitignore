@@ -26,7 +26,10 @@ vite.config.ts.timestamp-*
 .bun
 
 # Rust
-target/
+server/target/
+typst-wasm/target/
+typst-wasm/Cargo.lock
+/src/lib/wasm/generated/
 
 # Data
 *.db

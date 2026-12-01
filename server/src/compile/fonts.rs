@@ -21,6 +21,19 @@ impl SharedFonts {
     pub fn font(&self, index: usize) -> Option<Font> {
         self.store.font(index)
     }
+
+    pub fn browser_fonts(&self) -> Vec<Vec<u8>> {
+        let mut seen = std::collections::HashSet::new();
+        (0..self.count)
+            .filter(|&index| self.store.book().info(index).is_some_and(|info| info.family.contains("Emoji")))
+            .filter_map(|index| self.store.font(index))
+            .filter_map(|font| {
+                let data = font.data().as_slice();
+                let hash = crate::hashing::sha256_hex(data);
+                seen.insert(hash).then(|| data.to_vec())
+            })
+            .collect()
+    }
 }
 
 pub fn shared_fonts() -> &'static SharedFonts {

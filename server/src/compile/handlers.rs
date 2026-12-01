@@ -7,6 +7,8 @@ use axum::{
 use axum_extra::extract::cookie::SignedCookieJar;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::compile::compiler::{CompileFailure, DocumentStats, ProjectInput};
 use crate::compile::latex;
@@ -44,6 +46,8 @@ pub const BUSY_MESSAGE: &str = "The server is busy compiling. Try again in a mom
 pub const TIMED_OUT_MESSAGE: &str = "Compiling took too long and was stopped. Check the document for loops that never end.";
 
 const MAX_KNOWN_PAGES: usize = 20_000;
+const THUMBNAIL_INTERVAL: Duration = Duration::from_secs(60);
+static THUMBNAILS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn page_hash(svg: &str) -> String {
     let mut hash = crate::hashing::sha256_hex(svg.as_bytes());
@@ -188,6 +192,45 @@ async fn save_thumbnail(state: &AppState, target: ThumbnailTarget, thumbnail: &s
         ThumbnailTarget::Project(id) => ("UPDATE projects SET thumbnail_svg = $1 WHERE id = $2", id),
     };
     let _ = sqlx::query(sql(statement)).bind(thumbnail).bind(item_id).execute(&state.db).await;
+}
+
+pub async fn thumbnail_handler(
+    State(state): State<AppState>,
+    jar: SignedCookieJar,
+    Json(payload): Json<CompileRequest>,
+) -> StatusCode {
+    if crate::compile::browser::mode() == crate::compile::browser::CompileMode::Server {
+        return StatusCode::NO_CONTENT;
+    }
+    let user_id = jar.get("session_user_id").map(|cookie| cookie.value().to_string());
+    let requested_target = payload.document_id.as_ref().map(|id| format!("document:{id}")).or_else(|| payload.project_id.as_ref().map(|id| format!("project:{id}")));
+    let Some(requested_target) = requested_target else {
+        return StatusCode::FORBIDDEN;
+    };
+    let throttle_key = requested_target;
+    let allowed = THUMBNAILS.lock().map(|mut attempts| {
+        attempts.retain(|_, at| at.elapsed() < THUMBNAIL_INTERVAL);
+        if attempts.len() >= 10_000 || attempts.contains_key(&throttle_key) { false } else { attempts.insert(throttle_key, Instant::now()); true }
+    }).unwrap_or(false);
+    if !allowed {
+        return StatusCode::TOO_MANY_REQUESTS;
+    }
+    let Some(source) = resolve_source(&state, &payload, &user_id).await else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    let (Some(target), Some(_)) = (source.thumbnail_target, source.cache_target) else {
+        return StatusCode::FORBIDDEN;
+    };
+    if render::is_latex(&source.input) {
+        return StatusCode::NO_CONTENT;
+    }
+    match render::preview(source.input).await {
+        Ok(preview) => {
+            save_thumbnail(&state, target, &preview.thumbnail).await;
+            StatusCode::NO_CONTENT
+        }
+        Err(_) => StatusCode::UNPROCESSABLE_ENTITY,
+    }
 }
 
 pub async fn compile_handler(

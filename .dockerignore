@@ -2,6 +2,8 @@ node_modules
 .svelte-kit
 build
 server/target
+typst-wasm/target
+src/lib/wasm/generated
 typst
 preview
 .git
